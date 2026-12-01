@@ -92,6 +92,8 @@
       <label style="font-size:13px">Foto do produto (opcional)</label>
       <input type="file" id="pFoto" accept="image/*">
       <input type="text" id="pFotoLink" placeholder="ou cole o link da foto (https://...)">
+      <input type="number" id="pComboQtd" min="0" step="1" placeholder="Combo: nº de unidades (vazio = não é combo)">
+      <label><input type="checkbox" id="pSelo"> Selo "MAIS VENDIDO" (só para combo)</label>
       <input type="text" id="pSabores" placeholder="Sabores separados por vírgula (vazio se não tiver)">
       <label><input type="checkbox" id="pAPartir"> Mostrar "A partir de" antes do preço</label>
       <p style="font-size:12px;color:#8d6e63;margin:0 0 8px">Para cada açaí, cadastre com nome começando por <b>Açaí</b>, por exemplo <b>Açaí Copo 400 ml</b> ou <b>Açaí morango</b>. Os adicionais continuam fixos no site.</p>
@@ -107,6 +109,20 @@
       <input type="text" id="gItens" placeholder="Itens separados por vírgula">
       <button id="btnGrupo">Adicionar grupo</button>
       <button id="btnSeedAd" class="verde">Importar adicionais padrão</button>
+    </div>
+    <div class="box">
+      <h3>Horário de atendimento</h3>
+      <p style="font-size:12px;color:#8d6e63;margin:0 0 8px">Pedidos só são aceitos dentro destes horários, em cada dia. Desmarque o dia para fechar.</p>
+      <div id="listaHorarios"></div>
+      <button id="btnHorarios">Salvar horários</button>
+    </div>
+    <div class="box">
+      <h3>Comentários de clientes (início do site)</h3>
+      <p style="font-size:12px;color:#8d6e63;margin:0 0 8px">Enquanto não houver comentários, o site mostra as fotos de Nossas Delícias.</p>
+      <input type="text" id="dNome" placeholder="Nome do cliente (ex: Maria S.)">
+      <input type="text" id="dTexto" placeholder="Comentário do cliente">
+      <button id="btnDepo">Adicionar comentário</button>
+      <div id="listaDepo"></div>
     </div>
     <p id="aviso"></p>
   </div>
@@ -204,6 +220,8 @@ function iniciar() {
     $('promoImg').value = d.imagemUrl || '';
   });
   onValue(ref(db, 'config/adicionais'), s => desenharAdicionais(s.val() || {}));
+  onValue(ref(db, 'config/horarios'), s => desenharHorarios(s.val() || {}));
+  onValue(ref(db, 'config/depoimentos'), s => desenharDepoimentos(s.val() || {}));
   onValue(ref(db, 'config/cardapio'), s => desenharLista(s.val() || {}));
 }
 
@@ -292,6 +310,8 @@ $('btnAddProd').onclick = async () => {
   if (nome.length < 2 || !(preco > 0)) return msg('Informe nome e preço válidos.', true);
   const sabores = $('pSabores').value.split(',').map(s => s.trim()).filter(Boolean);
   const prod = { nome, preco, sabores, aPartir: $('pAPartir').checked, ativo: true, ordem: Date.now() };
+  const cq = parseInt($('pComboQtd').value);
+  if (cq > 0) { prod.comboQtd = cq; prod.selo = $('pSelo').checked; }
   if (promo > 0 && promo < preco) prod.precoPromo = promo;
   const linkFoto = $('pFotoLink').value.trim();
   if (/^https:\/\//.test(linkFoto)) prod.imagem = linkFoto;
@@ -304,6 +324,7 @@ $('btnAddProd').onclick = async () => {
     $('pFotoLink').value = '';
     $('pNome').value = ''; $('pPreco').value = ''; $('pPromo').value = '';
     $('pSabores').value = ''; $('pAPartir').checked = false;
+    $('pComboQtd').value = ''; $('pSelo').checked = false;
   });
 };
 
@@ -351,6 +372,17 @@ function desenharLista(dados) {
         const t = l.trim();
         if (t && !/^https:\/\//.test(t)) return msg('O link precisa começar com https://', true);
         salvar(update(r, { imagem: t || null }), t ? 'Link salvo!' : 'Foto removida!');
+      }),
+      botao('Editar', 'cinza', () => {
+        const nome = prompt('Nome do produto:', p.nome);
+        if (nome === null) return;
+        const sab = prompt('Sabores separados por vírgula (vazio = sem sabores):', (p.sabores || []).join(', '));
+        if (sab === null) return;
+        const cq = prompt('Combo: nº de unidades (0 = não é combo):', p.comboQtd || 0);
+        if (cq === null) return;
+        const n = parseInt(cq) || 0;
+        const selo = n > 0 ? confirm('Mostrar o selo "MAIS VENDIDO"?') : false;
+        salvar(update(r, { nome: nome.trim() || p.nome, sabores: listaSep(sab), comboQtd: n > 0 ? n : null, selo: n > 0 ? selo : null }), 'Produto atualizado!');
       }),
       botao('Foto', 'cinza', () => escolherFoto(id)),
       p.imagem ? botao('Tirar foto', 'perigo', () => salvar(update(r, { imagem: null }), 'Foto removida!')) : document.createTextNode(''),
@@ -450,6 +482,63 @@ inputFoto.onchange = async () => {
     const img = await comprimirImagem(f);
     salvar(update(ref(db, 'config/cardapio/' + fotoAlvo), { imagem: img }), 'Foto salva!');
   } catch (e) { msg('Não foi possível ler a imagem.', true); }
+};
+
+// ---------- Horário de atendimento ----------
+const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+function desenharHorarios(dados) {
+  const box = $('listaHorarios');
+  box.innerHTML = '';
+  DIAS.forEach((nomeDia, i) => {
+    const h = { abre: '08:00', fecha: '17:00', ativo: true, ...(dados[i] || {}) };
+    const row = document.createElement('div');
+    row.className = 'item';
+    row.dataset.dia = i;
+    const lab = document.createElement('b'); lab.textContent = nomeDia; lab.style.minWidth = '80px';
+    const ck = document.createElement('input'); ck.type = 'checkbox'; ck.className = 'hAtivo'; ck.checked = h.ativo !== false;
+    const ab = document.createElement('input'); ab.type = 'time'; ab.className = 'hAbre'; ab.value = h.abre;
+    const fe = document.createElement('input'); fe.type = 'time'; fe.className = 'hFecha'; fe.value = h.fecha;
+    row.append(lab, ck, ab, fe);
+    box.append(row);
+  });
+}
+$('btnHorarios').onclick = () => {
+  const obj = {};
+  document.querySelectorAll('#listaHorarios .item').forEach(row => {
+    obj[row.dataset.dia] = {
+      ativo: row.querySelector('.hAtivo').checked,
+      abre: row.querySelector('.hAbre').value || '08:00',
+      fecha: row.querySelector('.hFecha').value || '17:00'
+    };
+  });
+  salvar(set(ref(db, 'config/horarios'), obj), 'Horários salvos!');
+};
+
+// ---------- Comentários de clientes ----------
+function desenharDepoimentos(dados) {
+  const box = $('listaDepo');
+  box.innerHTML = '';
+  const itens = Object.entries(dados);
+  if (!itens.length) box.textContent = 'Nenhum comentário cadastrado.';
+  itens.forEach(([id, d]) => {
+    const row = document.createElement('div');
+    row.className = 'item';
+    const info = document.createElement('div');
+    const b = document.createElement('b'); b.textContent = d.nome || 'Cliente';
+    const s = document.createElement('small'); s.textContent = '“' + (d.texto || '') + '”';
+    info.append(b, s);
+    row.append(info, botao('Excluir', 'perigo', () => {
+      if (confirm('Excluir este comentário?')) salvar(remove(ref(db, 'config/depoimentos/' + id)), 'Comentário excluído.');
+    }));
+    box.append(row);
+  });
+}
+$('btnDepo').onclick = () => {
+  const nome = $('dNome').value.trim();
+  const texto = $('dTexto').value.trim();
+  if (!nome || texto.length < 5) return msg('Informe o nome e um comentário.', true);
+  salvar(push(ref(db, 'config/depoimentos'), { nome: nome.slice(0, 40), texto: texto.slice(0, 240), ordem: Date.now() }), 'Comentário adicionado!')
+    .then(() => { $('dNome').value = ''; $('dTexto').value = ''; });
 };
 
 // ---------- Importar cardápio atual ----------
