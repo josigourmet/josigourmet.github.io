@@ -2621,7 +2621,7 @@ function aplicarDepoimentos(dados) {
   const instr = modal.querySelector('.instrucao-slide');
   const gal = modal.querySelector('.galeria-inicial');
   if (!DEP_ORIG) DEP_ORIG = { h2: h2.textContent, instr: instr.textContent, gal: gal.innerHTML };
-  const lista = Object.values(dados || {}).filter(d => d && d.texto).sort((a, b) => (a.ordem || 0) - (b.ordem || 0));
+  const lista = Object.values(dados || {}).filter(d => d && (d.texto || d.imagem)).sort((a, b) => (a.ordem || 0) - (b.ordem || 0));
   if (!lista.length) { h2.textContent = DEP_ORIG.h2; instr.textContent = DEP_ORIG.instr; gal.innerHTML = DEP_ORIG.gal; return; }
   h2.textContent = '💬 O que nossos clientes dizem';
   instr.textContent = 'Deslize para o lado para ver mais ➔';
@@ -2629,13 +2629,23 @@ function aplicarDepoimentos(dados) {
   lista.forEach(d => {
     const c = document.createElement('div');
     c.style.cssText = 'width:270px;min-height:150px;flex-shrink:0;background:#fff;border:2px solid var(--creme-escuro);border-radius:18px;padding:16px;text-align:left;scroll-snap-align:center;box-shadow:var(--sombra-suave);display:flex;flex-direction:column;justify-content:space-between';
-    const t = document.createElement('div');
-    t.style.cssText = 'font-size:14px;line-height:1.5;color:#3e2723;font-style:italic';
-    t.textContent = '“' + d.texto + '”';
+    if (d.imagem) {
+      const im = document.createElement('img');
+      im.src = d.imagem;
+      im.alt = 'Comentário de ' + d.nome;
+      im.style.cssText = 'width:100%;max-height:260px;object-fit:contain;border-radius:10px;margin-bottom:8px';
+      c.append(im);
+    }
+    if (d.texto) {
+      const t = document.createElement('div');
+      t.style.cssText = 'font-size:14px;line-height:1.5;color:#3e2723;font-style:italic';
+      t.textContent = '“' + d.texto + '”';
+      c.append(t);
+    }
     const n = document.createElement('div');
     n.style.cssText = 'font-weight:700;color:var(--marrom-medio);margin-top:10px;font-size:13px';
     n.textContent = '— ' + d.nome;
-    c.append(t, n);
+    c.append(n);
     gal.append(c);
   });
 }
