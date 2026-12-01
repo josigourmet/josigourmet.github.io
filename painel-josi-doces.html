@@ -94,6 +94,7 @@
       <input type="text" id="pFotoLink" placeholder="ou cole o link da foto (https://...)">
       <input type="number" id="pComboQtd" min="0" step="1" placeholder="Combo: nº de unidades (vazio = não é combo)">
       <label><input type="checkbox" id="pSelo"> Selo "MAIS VENDIDO" (só para combo)</label>
+      <input type="text" id="pPacotes" placeholder="Pacotes: quantidade:preço (ex: 10:9, 100:85) — opcional">
       <input type="text" id="pSabores" placeholder="Sabores separados por vírgula (vazio se não tiver)">
       <label><input type="checkbox" id="pAPartir"> Mostrar "A partir de" antes do preço</label>
       <p style="font-size:12px;color:#8d6e63;margin:0 0 8px">Para cada açaí, cadastre com nome começando por <b>Açaí</b>, por exemplo <b>Açaí Copo 400 ml</b> ou <b>Açaí morango</b>. Os adicionais continuam fixos no site.</p>
@@ -314,6 +315,8 @@ $('btnAddProd').onclick = async () => {
   const prod = { nome, preco, sabores, aPartir: $('pAPartir').checked, ativo: true, ordem: Date.now() };
   const cq = parseInt($('pComboQtd').value);
   if (cq > 0) { prod.comboQtd = cq; prod.selo = $('pSelo').checked; }
+  const pac = parsePacotes($('pPacotes').value);
+  if (pac.length) prod.pacotes = pac;
   if (promo > 0 && promo < preco) prod.precoPromo = promo;
   const linkFoto = $('pFotoLink').value.trim();
   if (/^https:\/\//.test(linkFoto)) prod.imagem = linkFoto;
@@ -326,7 +329,7 @@ $('btnAddProd').onclick = async () => {
     $('pFotoLink').value = '';
     $('pNome').value = ''; $('pPreco').value = ''; $('pPromo').value = '';
     $('pSabores').value = ''; $('pAPartir').checked = false;
-    $('pComboQtd').value = ''; $('pSelo').checked = false;
+    $('pComboQtd').value = ''; $('pSelo').checked = false; $('pPacotes').value = '';
   });
 };
 
@@ -351,6 +354,7 @@ function desenharLista(dados) {
       (p.aPartir ? 'A partir de ' : '') +
       (emPromo ? dinheiro(p.precoPromo) + ' (de ' + dinheiro(p.preco) + ')' : dinheiro(p.preco)) +
       (p.sabores && p.sabores.length ? ' · ' + p.sabores.join(', ') : '') +
+      (p.pacotes && p.pacotes.length ? ' · pacotes: ' + p.pacotes.map(x => x.qtd + ' un ' + dinheiro(x.preco)).join(', ') : '') +
       (p.ativo === false ? ' · pausado' : '');
     if (p.imagem) {
       const im = document.createElement('img');
@@ -383,8 +387,11 @@ function desenharLista(dados) {
         const cq = prompt('Combo: nº de unidades (0 = não é combo):', p.comboQtd || 0);
         if (cq === null) return;
         const n = parseInt(cq) || 0;
+        const pacTxt = prompt('Pacotes (quantidade:preço, separados por vírgula). Ex: 10:9, 100:85. Deixe vazio para remover:', (p.pacotes || []).map(x => x.qtd + ':' + x.preco).join(', '));
+        if (pacTxt === null) return;
+        const pac = parsePacotes(pacTxt);
         const selo = n > 0 ? confirm('Mostrar o selo "MAIS VENDIDO"?') : false;
-        salvar(update(r, { nome: nome.trim() || p.nome, sabores: listaSep(sab), comboQtd: n > 0 ? n : null, selo: n > 0 ? selo : null }), 'Produto atualizado!');
+        salvar(update(r, { nome: nome.trim() || p.nome, sabores: listaSep(sab), comboQtd: n > 0 ? n : null, selo: n > 0 ? selo : null, pacotes: pac.length ? pac : null }), 'Produto atualizado!');
       }),
       botao('Foto', 'cinza', () => escolherFoto(id)),
       p.imagem ? botao('Tirar foto', 'perigo', () => salvar(update(r, { imagem: null }), 'Foto removida!')) : document.createTextNode(''),
@@ -484,6 +491,14 @@ inputFoto.onchange = async () => {
     salvar(update(ref(db, 'config/cardapio/' + fotoAlvo), { imagem: img }), 'Foto salva!');
   } catch (e) { msg('Não foi possível ler a imagem.', true); }
 };
+
+// ---------- Pacotes (quantidade e preço do pacote) ----------
+function parsePacotes(t) {
+  return t.split(',').map(x => x.trim()).filter(Boolean).map(x => {
+    const [q, pr] = x.split(':').map(v => (v || '').trim());
+    return { qtd: parseInt(q), preco: parseFloat((pr || '').replace(',', '.')) };
+  }).filter(x => x.qtd > 0 && x.preco > 0);
+}
 
 // ---------- Horário de atendimento ----------
 const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
