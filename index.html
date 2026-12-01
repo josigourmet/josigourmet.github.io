@@ -2279,7 +2279,7 @@ function renderCardapio(dados) {
     const pacotes = (!sabores.length && Array.isArray(p.pacotes)) ? p.pacotes.filter(x => x && x.qtd > 0 && x.preco > 0) : [];
     if (sabores.length) {
       menos.onclick = () => removerPorNomeBasico(p.nome);
-      mais.onclick = () => addComSabor(p.nome, preco, sabores);
+      mais.onclick = () => p.qtdPorSabor ? abrirQtdSabores(p, preco, sabores) : addComSabor(p.nome, preco, sabores);
     } else {
       let escolha = null;
       const sel = document.createElement('select');
@@ -2619,6 +2619,55 @@ addPromoCombo = function () {
   carrinho.push({ nome: CONFIG_PROMO.nomeProduto, preco: CONFIG_PROMO.preco, qtd: 1, fixo: true });
   salvarDados(); resetPagamentoFluxo(); verificarPgto(); toggleVisibilidadeCarrinho();
 };
+
+// ---------- Quantidade por sabor (ex.: docinhos) ----------
+function abrirQtdSabores(p, preco, sabores) {
+  if (CONFIG_BLOQUEIO.ativo) { aplicarBloqueioSite(); return; }
+  const qtds = sabores.map(() => 0);
+  const spans = [];
+  const ov = document.createElement('div');
+  ov.className = 'modal-aviso';
+  ov.style.display = 'block';
+  const box = document.createElement('div');
+  box.className = 'modal-conteudo modal-sabores-conteudo';
+  const h = document.createElement('h2'); h.textContent = '🍰 ' + p.nome;
+  const ins = document.createElement('p');
+  ins.className = 'sabores-instrucao';
+  ins.textContent = 'Escolha a quantidade de cada sabor (' + brl(preco) + ' cada):';
+  const lista = document.createElement('div'); lista.className = 'sabores-lista';
+  const resumo = document.createElement('div'); resumo.className = 'sabores-preco-resumo';
+  const btnOk = document.createElement('button'); btnOk.className = 'btn-entendi';
+  btnOk.textContent = '✅ Adicionar ao Carrinho';
+  const btnNo = document.createElement('button'); btnNo.className = 'btn-promo-close'; btnNo.textContent = 'Cancelar';
+  const mostrar = () => {
+    const total = qtds.reduce((a, b) => a + b, 0);
+    spans.forEach((sp, i) => { sp.textContent = qtds[i]; });
+    resumo.textContent = total + (total === 1 ? ' unidade' : ' unidades') + ' · Total: ' + brl(total * preco);
+    btnOk.disabled = total === 0;
+  };
+  sabores.forEach((nome, i) => {
+    const row = document.createElement('div');
+    row.className = 'sabor-opcao';
+    const n = document.createElement('span'); n.className = 'sabor-nome'; n.textContent = nome;
+    const menos = document.createElement('button'); menos.className = 'btn-menor'; menos.textContent = '-';
+    const qv = document.createElement('span'); qv.className = 'qtd-display'; qv.textContent = '0';
+    spans.push(qv);
+    const mais = document.createElement('button'); mais.className = 'btn-maior'; mais.textContent = '+';
+    menos.onclick = () => { if (qtds[i] > 0) { qtds[i]--; mostrar(); } };
+    mais.onclick = () => { if (qtds[i] < 999) { qtds[i]++; mostrar(); } };
+    row.append(n, menos, qv, mais);
+    lista.append(row);
+  });
+  btnOk.onclick = () => {
+    sabores.forEach((sab, i) => { if (qtds[i] > 0) addQtd(p.nome + ' (' + sab + ')', preco, p.nome, qtds[i]); });
+    ov.remove();
+  };
+  btnNo.onclick = () => ov.remove();
+  box.append(h, ins, lista, resumo, btnOk, btnNo);
+  ov.append(box);
+  document.body.append(ov);
+  mostrar();
+}
 
 // ---------- Pacotes no carrinho ----------
 function setQtd(nome, preco, base, n) {
