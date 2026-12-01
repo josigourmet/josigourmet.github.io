@@ -2499,6 +2499,16 @@ const _atualizarAnt = atualizar;
 atualizar = function () {
   carrinho = carrinho.filter(i => i.nome !== 'FRETE GRÁTIS (Ativado)');
   _atualizarAnt();
+  // Mostra a quantidade total de unidades nos pacotes (ex.: 200 unidades, em vez de 2x 100 un)
+  const linhas = document.querySelectorAll('#itensCarrinhoLista .item-carrinho');
+  carrinho.forEach((item, i) => {
+    const m = /\((\d+) un\)$/.exec(item.nome);
+    if (!(item.base && item.base.startsWith('PACOTE:')) || !m || !linhas[i]) return;
+    const porPacote = parseInt(m[1]);
+    const total = item.qtd * porPacote;
+    const pacotes = item.qtd === 1 ? '1 pacote' : item.qtd + ' pacotes';
+    linhas[i].firstElementChild.textContent = total + ' unidades (' + pacotes + ' de ' + porPacote + ')';
+  });
   const bairro = document.getElementById('bairro').value;
   const sub = carrinho.reduce((a, i) => a + i.preco * i.qtd, 0);
   const t = calcularTotais(sub, bairro);
