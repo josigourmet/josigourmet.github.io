@@ -2277,9 +2277,11 @@ function renderCardapio(dados) {
     const [menos, mais] = ctrl.querySelectorAll('button');
     ctrl.querySelector('.qtd-display').id = 'qtd-' + p.nome;
     const pacotes = (!sabores.length && Array.isArray(p.pacotes)) ? p.pacotes.filter(x => x && x.qtd > 0 && x.preco > 0) : [];
-    let escolha = null;
-    let qtdIn = null;
-    if (!sabores.length) {
+    if (sabores.length) {
+      menos.onclick = () => removerPorNomeBasico(p.nome);
+      mais.onclick = () => addComSabor(p.nome, preco, sabores);
+    } else {
+      let escolha = null;
       const sel = document.createElement('select');
       sel.style.cssText = 'width:100%;padding:10px;margin-top:10px;border:1.5px solid var(--creme-escuro);border-radius:10px;font-size:14px';
       const ph = new Option('Escolha: unidade ou pacote', '', true, true);
@@ -2288,35 +2290,37 @@ function renderCardapio(dados) {
       sel.append(new Option('Unidade — ' + brl(preco) + ' cada', 'unit'));
       pacotes.forEach((x, i) => sel.append(new Option(x.qtd + ' un — ' + brl(x.preco), String(i))));
       card.append(sel);
-      qtdIn = document.createElement('input');
-      qtdIn.type = 'number'; qtdIn.min = '1'; qtdIn.max = '999';
+      const qtdIn = document.createElement('input');
+      qtdIn.type = 'number'; qtdIn.min = '0'; qtdIn.max = '999';
       qtdIn.placeholder = 'Quantidade';
       qtdIn.style.cssText = 'width:100%;padding:10px;margin-top:10px;border:1.5px solid var(--creme-escuro);border-radius:10px;font-size:14px;text-align:center;display:none';
       card.append(qtdIn);
       const previa = document.createElement('div');
       previa.style.cssText = 'margin-top:8px;font-size:13px;font-weight:700;color:var(--marrom-medio);min-height:18px';
       card.append(previa);
-      const atualizarPrevia = () => {
-        if (escolha === null) { previa.textContent = ''; return; }
-        const n = Math.max(1, Math.min(999, parseInt(qtdIn.value) || 1));
-        if (escolha === 'unit') {
-          previa.textContent = n + (n === 1 ? ' unidade' : ' unidades') + ' · ' + brl(n * preco);
-        } else {
-          const x = pacotes[+escolha];
-          previa.textContent = n + (n === 1 ? ' pacote' : ' pacotes') + ' = ' + (n * x.qtd) + ' unidades · ' + brl(n * x.preco);
-        }
+
+      // O item selecionado (unidade ou pacote) e a quantidade que está no carrinho para ele
+      const alvo = () => escolha === 'unit'
+        ? { nome: p.nome, preco: preco, base: null, porPacote: 1 }
+        : { nome: nomePacote(p, pacotes[+escolha]), preco: pacotes[+escolha].preco, base: 'PACOTE:' + p.nome, porPacote: pacotes[+escolha].qtd };
+      const noCarrinho = () => { const a = alvo(); const it = carrinho.find(i => i.nome === a.nome); return it ? it.qtd : 0; };
+      const mostrar = () => {
+        if (escolha === null) { qtdIn.style.display = 'none'; previa.textContent = ''; return; }
+        qtdIn.style.display = '';
+        const a = alvo();
+        const n = noCarrinho();
+        qtdIn.value = n;
+        if (escolha === 'unit') previa.textContent = n + (n === 1 ? ' unidade' : ' unidades') + ' · ' + brl(n * a.preco);
+        else previa.textContent = n + (n === 1 ? ' pacote' : ' pacotes') + ' = ' + (n * a.porPacote) + ' unidades · ' + brl(n * a.preco);
       };
-      qtdIn.oninput = atualizarPrevia;
-      sel.onchange = () => { escolha = sel.value; qtdIn.value = ''; qtdIn.style.display = ''; atualizarPrevia(); };
+      const aplicar = n => { const a = alvo(); setQtd(a.nome, a.preco, a.base, Math.max(0, Math.min(999, n))); mostrar(); };
+      sel.onchange = () => { escolha = sel.value; mostrar(); };
+      qtdIn.onchange = () => { if (escolha !== null) aplicar(parseInt(qtdIn.value) || 0); };
+      menos.onclick = () => { if (escolha === null) return alert('Escolha primeiro se quer por unidade ou por pacote.'); aplicar(noCarrinho() - 1); };
+      mais.onclick = () => { if (escolha === null) return alert('Escolha primeiro se quer por unidade ou por pacote.'); aplicar(noCarrinho() + 1); };
+      card.dataset.sync = '1';
+      card._sync = mostrar;
     }
-    menos.onclick = () => escolha === 'unit' || escolha === null ? removerPorNomeBasico(p.nome) : removerPorNome(nomePacote(p, pacotes[+escolha]));
-    mais.onclick = () => {
-      if (sabores.length) return addComSabor(p.nome, preco, sabores);
-      if (escolha === null) return alert('Escolha primeiro se quer por unidade ou por pacote.');
-      const n = Math.max(1, Math.min(999, parseInt(qtdIn.value) || 1));
-      if (escolha === 'unit') return addQtd(p.nome, preco, null, n);
-      addQtd(nomePacote(p, pacotes[+escolha]), pacotes[+escolha].preco, 'PACOTE:' + p.nome, n);
-    };
 
     card.append(ctrl);
     cont.append(card);
@@ -2533,6 +2537,8 @@ atualizar = function () {
     if (!m || !span) return;
     span.innerText = (parseInt(span.innerText) || 0) + item.qtd * parseInt(m[1]);
   });
+  // Mantém o campo Quantidade igual ao que está no carrinho
+  document.querySelectorAll('[data-sync]').forEach(el => el._sync && el._sync());
   const bairro = document.getElementById('bairro').value;
   const sub = carrinho.reduce((a, i) => a + i.preco * i.qtd, 0);
   const t = calcularTotais(sub, bairro);
@@ -2615,6 +2621,15 @@ addPromoCombo = function () {
 };
 
 // ---------- Pacotes no carrinho ----------
+function setQtd(nome, preco, base, n) {
+  if (CONFIG_BLOQUEIO.ativo) { aplicarBloqueioSite(); return; }
+  PRECOS_OFICIAIS[nome] = preco;
+  const item = carrinho.find(i => i.nome === nome);
+  if (n <= 0) { if (item) carrinho = carrinho.filter(i => i !== item); }
+  else if (item) item.qtd = n;
+  else carrinho.push(base ? { nome, preco, qtd: n, base } : { nome, preco, qtd: n });
+  salvarDados(); resetPagamentoFluxo(); verificarPgto();
+}
 function addQtd(nome, preco, base, n) {
   if (CONFIG_BLOQUEIO.ativo) { aplicarBloqueioSite(); return; }
   PRECOS_OFICIAIS[nome] = preco;
