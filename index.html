@@ -2286,11 +2286,20 @@ function renderCardapio(dados) {
       sel.onchange = () => { escolha = sel.value; };
       card.append(sel);
     }
+    let qtdIn = null;
+    if (!sabores.length) {
+      qtdIn = document.createElement('input');
+      qtdIn.type = 'number'; qtdIn.min = '1'; qtdIn.max = '999'; qtdIn.value = '1';
+      qtdIn.placeholder = 'Quantidade';
+      qtdIn.style.cssText = 'width:100%;padding:10px;margin-top:10px;border:1.5px solid var(--creme-escuro);border-radius:10px;font-size:14px;text-align:center';
+      card.append(qtdIn);
+    }
     menos.onclick = () => escolha === 'unit' ? removerPorNomeBasico(p.nome) : removerPorNome(nomePacote(p, pacotes[+escolha]));
     mais.onclick = () => {
       if (sabores.length) return addComSabor(p.nome, preco, sabores);
-      if (escolha === 'unit') return add(p.nome, preco);
-      addPacote(p, pacotes[+escolha]);
+      const n = Math.max(1, Math.min(999, parseInt(qtdIn.value) || 1));
+      if (escolha === 'unit') return addQtd(p.nome, preco, null, n);
+      addQtd(nomePacote(p, pacotes[+escolha]), pacotes[+escolha].preco, 'PACOTE:' + p.nome, n);
     };
 
     card.append(ctrl);
@@ -2572,6 +2581,14 @@ addPromoCombo = function () {
 };
 
 // ---------- Pacotes no carrinho ----------
+function addQtd(nome, preco, base, n) {
+  if (CONFIG_BLOQUEIO.ativo) { aplicarBloqueioSite(); return; }
+  PRECOS_OFICIAIS[nome] = preco;
+  const item = carrinho.find(i => i.nome === nome);
+  if (item) item.qtd += n;
+  else carrinho.push(base ? { nome, preco, qtd: n, base } : { nome, preco, qtd: n });
+  salvarDados(); resetPagamentoFluxo(); verificarPgto();
+}
 function nomePacote(p, x) { return p.nome + ' (' + x.qtd + ' un)'; }
 function addPacote(p, x) {
   if (CONFIG_BLOQUEIO.ativo) { aplicarBloqueioSite(); return; }
