@@ -2276,8 +2276,22 @@ function renderCardapio(dados) {
     ctrl.innerHTML = '<button class="btn-menor">-</button><span class="adicionar-texto">Adicionar</span> <span class="qtd-display">0</span><button class="btn-maior">+</button>';
     const [menos, mais] = ctrl.querySelectorAll('button');
     ctrl.querySelector('.qtd-display').id = 'qtd-' + p.nome;
-    menos.onclick = () => removerPorNomeBasico(p.nome);
-    mais.onclick = () => sabores.length ? addComSabor(p.nome, preco, sabores) : add(p.nome, preco);
+    const pacotes = (!sabores.length && Array.isArray(p.pacotes)) ? p.pacotes.filter(x => x && x.qtd > 0 && x.preco > 0) : [];
+    let escolha = 'unit';
+    if (pacotes.length) {
+      const sel = document.createElement('select');
+      sel.style.cssText = 'width:100%;padding:10px;margin-top:10px;border:1.5px solid var(--creme-escuro);border-radius:10px;font-size:14px';
+      sel.append(new Option('Unidade — ' + brl(preco) + ' cada', 'unit'));
+      pacotes.forEach((x, i) => sel.append(new Option(x.qtd + ' un — ' + brl(x.preco), String(i))));
+      sel.onchange = () => { escolha = sel.value; };
+      card.append(sel);
+    }
+    menos.onclick = () => escolha === 'unit' ? removerPorNomeBasico(p.nome) : removerPorNome(nomePacote(p, pacotes[+escolha]));
+    mais.onclick = () => {
+      if (sabores.length) return addComSabor(p.nome, preco, sabores);
+      if (escolha === 'unit') return add(p.nome, preco);
+      addPacote(p, pacotes[+escolha]);
+    };
 
     card.append(ctrl);
     cont.append(card);
@@ -2556,6 +2570,17 @@ addPromoCombo = function () {
   carrinho.push({ nome: CONFIG_PROMO.nomeProduto, preco: CONFIG_PROMO.preco, qtd: 1, fixo: true });
   salvarDados(); resetPagamentoFluxo(); verificarPgto(); toggleVisibilidadeCarrinho();
 };
+
+// ---------- Pacotes no carrinho ----------
+function nomePacote(p, x) { return p.nome + ' (' + x.qtd + ' un)'; }
+function addPacote(p, x) {
+  if (CONFIG_BLOQUEIO.ativo) { aplicarBloqueioSite(); return; }
+  const nome = nomePacote(p, x);
+  PRECOS_OFICIAIS[nome] = x.preco;
+  const item = carrinho.find(i => i.nome === nome);
+  if (item) item.qtd++; else carrinho.push({ nome, preco: x.preco, qtd: 1, base: 'PACOTE:' + p.nome });
+  salvarDados(); resetPagamentoFluxo(); verificarPgto();
+}
 
 // ---------- Combo: confirmação e resumo ----------
 const _confirmarAnt = confirmarSabores;
