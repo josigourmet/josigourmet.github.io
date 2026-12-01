@@ -2188,6 +2188,9 @@ let ACAI_TAGS = null;
 let ACAI_ATUAL = ACAI_NOME;
 const ACAI_PRECOS = {};
 const isAcai = p => typeof p.nome === 'string' && /^açaí/i.test(p.nome);
+const DIAS_NOME = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+let HORARIOS = DIAS_NOME.map(() => ({ ativo: true, abre: '08:00', fecha: '17:00' }));
+let DEP_ORIG = null;
 
 let REGRAS = { freteGratisMin: 50, descontoPct: 5, descontoMinimo: 50 };
 let CUPONS = {};
@@ -2214,6 +2217,8 @@ function renderCardapio(dados) {
     estaticoAcai.remove();
   }
   acais.forEach(p => { ACAI_PRECOS[p.nome] = precoEfetivo(p); });
+  // Combo: se estiver cadastrado no painel, substitui o card fixo
+  if (Object.values(dados || {}).some(p => p && p.comboQtd > 0)) document.querySelector('.card-faixa')?.remove();
 
   lista.forEach(p => { PRECOS_OFICIAIS[p.nome] = precoEfetivo(p); });
   PROMO_NOMES = new Set(lista.filter(p => p.precoPromo > 0 && p.precoPromo < p.preco).map(p => p.nome));
@@ -2228,6 +2233,7 @@ function renderCardapio(dados) {
   cont.innerHTML = '';
 
   lista.forEach(p => {
+    if (p.comboQtd > 0) { cont.append(criarCardCombo(p)); return; }
     if (isAcai(p)) { cont.append(criarCardAcai(p)); return; }
     const preco = precoEfetivo(p);
     const emPromo = preco < p.preco;
@@ -2287,6 +2293,40 @@ function criarImgProduto(src) {
   im.alt = '';
   im.style.cssText = 'width:100%;height:170px;object-fit:cover;border-radius:12px;margin-bottom:10px';
   return im;
+}
+
+// ---------- Combo (cadastrado no painel) ----------
+function criarCardCombo(p) {
+  const preco = precoEfetivo(p);
+  const card = document.createElement('div');
+  card.className = 'card card-faixa cor-bolo-pote';
+  card.style.cssText = 'border:2px solid var(--destaque); background: linear-gradient(135deg, #fff8e1, #fff); position:relative; overflow:hidden;';
+  if (p.selo) {
+    const r = document.createElement('div');
+    r.style.cssText = 'position:absolute; top:0; right:0; background:var(--destaque); color:#fff; font-size:11px; font-weight:800; padding:4px 10px; border-bottom-left-radius:10px;';
+    r.textContent = 'MAIS VENDIDO';
+    card.append(r);
+  }
+  if (p.imagem) card.append(criarImgProduto(p.imagem));
+  const h3 = document.createElement('h3'); h3.textContent = p.nome;
+  const sub = document.createElement('p');
+  sub.style.cssText = 'font-size:12px; color:#8d6e63; margin:4px 0;';
+  sub.textContent = 'Escolha os sabores na hora de adicionar';
+  const pr = document.createElement('p'); pr.className = 'price'; pr.textContent = brl(preco);
+  card.append(h3, sub, pr);
+  const sabores = Array.isArray(p.sabores) ? p.sabores.filter(Boolean) : [];
+  const btn = document.createElement('button');
+  btn.className = 'btn-maior';
+  btn.style.cssText = 'width:100% !important; border-radius:12px !important;';
+  btn.textContent = '+ Adicionar Combo por ' + brl(preco);
+  btn.onclick = () => abrirCombo(p, preco, sabores);
+  card.append(btn);
+  return card;
+}
+function abrirCombo(p, preco, sabores) {
+  if (!sabores.length) return alert('Este combo ainda não tem sabores cadastrados no painel.');
+  addComSabor(p.nome, preco, sabores);
+  _saboresContexto.combo = { nome: p.nome, qtd: Number(p.comboQtd) };
 }
 
 // ---------- Card do açaí (mantém o modal de adicionais) ----------
@@ -2517,6 +2557,89 @@ addPromoCombo = function () {
   salvarDados(); resetPagamentoFluxo(); verificarPgto(); toggleVisibilidadeCarrinho();
 };
 
+// ---------- Combo: confirmação e resumo ----------
+const _confirmarAnt = confirmarSabores;
+confirmarSabores = function () {
+  const ctx = _saboresContexto;
+  if (!ctx || !ctx.combo) return _confirmarAnt();
+  if (CONFIG_BLOQUEIO.ativo) { aplicarBloqueioSite(); return; }
+  if (ctx.selecionados.size === 0) return;
+  const n = ctx.combo.qtd;
+  const escolhidos = Array.from(ctx.selecionados).sort((a, b) => a - b).map(i => ctx.sabores[i]);
+  while (escolhidos.length < n) escolhidos.push(escolhidos[0]);
+  const unit = Math.round((ctx.preco / n) * 100) / 100;
+  escolhidos.slice(0, n).forEach(sabor => {
+    const nome = `${ctx.combo.nome} (${sabor})`;
+    const item = carrinho.find(i => i.nome === nome);
+    if (item) item.qtd++; else carrinho.push({ nome, preco: unit, qtd: 1, base: ctx.combo.nome });
+  });
+  salvarDados(); resetPagamentoFluxo(); verificarPgto(); fecharModalSabores();
+};
+const _resumoAnt = atualizarResumoSabores;
+atualizarResumoSabores = function () {
+  const ctx = _saboresContexto;
+  if (!ctx || !ctx.combo) return _resumoAnt();
+  const btn = document.getElementById('btnConfirmarSabores');
+  const resumo = document.getElementById('saboresPrecoResumo');
+  const qtd = ctx.selecionados.size;
+  btn.disabled = qtd === 0;
+  resumo.innerHTML = qtd === 0
+    ? '<span class="sabores-aviso-vazio">⚠️ Selecione ao menos 1 sabor para continuar</span>'
+    : `<div class="sabores-preco-final">Combo de ${ctx.combo.qtd} unidades · Total: <b>${brl(ctx.preco)}</b></div><div class="sabores-extra">Se escolher menos de ${ctx.combo.qtd} sabores, completamos com o primeiro.</div>`;
+};
+
+// ---------- Horários de atendimento ----------
+verificarHorarioValidoParaAgendamento = function (dataStr, horaStr) {
+  if (!dataStr || !horaStr) return false;
+  const h = HORARIOS[new Date(dataStr + 'T00:00:00').getDay()];
+  return !!h && h.ativo !== false && horaStr >= h.abre && horaStr < h.fecha;
+};
+function aplicarHorarios(dados) {
+  if (!dados) return;
+  HORARIOS = DIAS_NOME.map((_, i) => ({ ativo: true, abre: '08:00', fecha: '17:00', ...(dados[i] || {}) }));
+  const ul = document.querySelector('#modalAviso ul');
+  if (!ul) return;
+  ul.innerHTML = '';
+  [1, 2, 3, 4, 5, 6, 0].forEach(i => {
+    const h = HORARIOS[i];
+    const li = document.createElement('li');
+    const b = document.createElement('b'); b.textContent = DIAS_NOME[i] + ':';
+    li.append(b, document.createElement('br'), document.createTextNode(
+      h.ativo === false ? 'Fechado' : 'Pedidos para entrega/retirada das ' + h.abre.replace(':', 'h') + ' às ' + h.fecha.replace(':', 'h')));
+    ul.append(li);
+  });
+  const at = document.createElement('li');
+  at.textContent = 'Atenção: agendamentos fora desses horários não são aceitos.';
+  ul.append(at);
+}
+
+// ---------- Comentários de clientes (início do site) ----------
+function aplicarDepoimentos(dados) {
+  const modal = document.getElementById('modalFotosIniciais');
+  if (!modal) return;
+  const h2 = modal.querySelector('h2');
+  const instr = modal.querySelector('.instrucao-slide');
+  const gal = modal.querySelector('.galeria-inicial');
+  if (!DEP_ORIG) DEP_ORIG = { h2: h2.textContent, instr: instr.textContent, gal: gal.innerHTML };
+  const lista = Object.values(dados || {}).filter(d => d && d.texto).sort((a, b) => (a.ordem || 0) - (b.ordem || 0));
+  if (!lista.length) { h2.textContent = DEP_ORIG.h2; instr.textContent = DEP_ORIG.instr; gal.innerHTML = DEP_ORIG.gal; return; }
+  h2.textContent = '💬 O que nossos clientes dizem';
+  instr.textContent = 'Deslize para o lado para ver mais ➔';
+  gal.innerHTML = '';
+  lista.forEach(d => {
+    const c = document.createElement('div');
+    c.style.cssText = 'width:270px;min-height:150px;flex-shrink:0;background:#fff;border:2px solid var(--creme-escuro);border-radius:18px;padding:16px;text-align:left;scroll-snap-align:center;box-shadow:var(--sombra-suave);display:flex;flex-direction:column;justify-content:space-between';
+    const t = document.createElement('div');
+    t.style.cssText = 'font-size:14px;line-height:1.5;color:#3e2723;font-style:italic';
+    t.textContent = '“' + d.texto + '”';
+    const n = document.createElement('div');
+    n.style.cssText = 'font-weight:700;color:var(--marrom-medio);margin-top:10px;font-size:13px';
+    n.textContent = '— ' + d.nome;
+    c.append(t, n);
+    gal.append(c);
+  });
+}
+
 // ---------- Inicialização ----------
 criarCampoCupom();
 
@@ -2541,6 +2664,8 @@ onValue(ref(db, 'config/adicionais'), s => {
     .filter(g => g.itens.length);
   if (grupos.length) GRUPOS_ACAI = grupos;
 }, e => console.warn('Adicionais:', e));
+onValue(ref(db, 'config/horarios'), s => aplicarHorarios(s.val()), e => console.warn('Horários:', e));
+onValue(ref(db, 'config/depoimentos'), s => aplicarDepoimentos(s.val()), e => console.warn('Depoimentos:', e));
 onValue(ref(db, 'config/aviso'), s => aplicarAviso(s.val()), e => console.warn('Aviso:', e));
 </script>
 
