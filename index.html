@@ -2293,7 +2293,21 @@ function renderCardapio(dados) {
       qtdIn.placeholder = 'Quantidade';
       qtdIn.style.cssText = 'width:100%;padding:10px;margin-top:10px;border:1.5px solid var(--creme-escuro);border-radius:10px;font-size:14px;text-align:center;display:none';
       card.append(qtdIn);
-      sel.onchange = () => { escolha = sel.value; qtdIn.value = ''; qtdIn.style.display = ''; };
+      const previa = document.createElement('div');
+      previa.style.cssText = 'margin-top:8px;font-size:13px;font-weight:700;color:var(--marrom-medio);min-height:18px';
+      card.append(previa);
+      const atualizarPrevia = () => {
+        if (escolha === null) { previa.textContent = ''; return; }
+        const n = Math.max(1, Math.min(999, parseInt(qtdIn.value) || 1));
+        if (escolha === 'unit') {
+          previa.textContent = n + (n === 1 ? ' unidade' : ' unidades') + ' · ' + brl(n * preco);
+        } else {
+          const x = pacotes[+escolha];
+          previa.textContent = n + (n === 1 ? ' pacote' : ' pacotes') + ' = ' + (n * x.qtd) + ' unidades · ' + brl(n * x.preco);
+        }
+      };
+      qtdIn.oninput = atualizarPrevia;
+      sel.onchange = () => { escolha = sel.value; qtdIn.value = ''; qtdIn.style.display = ''; atualizarPrevia(); };
     }
     menos.onclick = () => escolha === 'unit' || escolha === null ? removerPorNomeBasico(p.nome) : removerPorNome(nomePacote(p, pacotes[+escolha]));
     mais.onclick = () => {
@@ -2510,6 +2524,14 @@ atualizar = function () {
     const total = item.qtd * porPacote;
     const pacotes = item.qtd === 1 ? '1 pacote' : item.qtd + ' pacotes';
     linhas[i].firstElementChild.textContent = total + ' unidades de ' + item.base.slice(7) + ' (' + pacotes + ' de ' + porPacote + ')';
+  });
+  // Soma as unidades dos pacotes no contador do card
+  carrinho.forEach(item => {
+    if (!(item.base && item.base.startsWith('PACOTE:'))) return;
+    const m = /\((\d+) un\)$/.exec(item.nome);
+    const span = document.getElementById('qtd-' + item.base.slice(7));
+    if (!m || !span) return;
+    span.innerText = (parseInt(span.innerText) || 0) + item.qtd * parseInt(m[1]);
   });
   const bairro = document.getElementById('bairro').value;
   const sub = carrinho.reduce((a, i) => a + i.preco * i.qtd, 0);
