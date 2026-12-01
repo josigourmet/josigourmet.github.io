@@ -96,6 +96,7 @@
       <label><input type="checkbox" id="pSelo"> Selo "MAIS VENDIDO" (só para combo)</label>
       <input type="text" id="pPacotes" placeholder="Pacotes: quantidade:preço (ex: 10:9, 100:85) — opcional">
       <input type="text" id="pSabores" placeholder="Sabores separados por vírgula (vazio se não tiver)">
+      <label><input type="checkbox" id="pQtdSabor"> Cliente escolhe a quantidade de cada sabor (ex.: docinhos)</label>
       <label><input type="checkbox" id="pAPartir"> Mostrar "A partir de" antes do preço</label>
       <p style="font-size:12px;color:#8d6e63;margin:0 0 8px">Para cada açaí, cadastre com nome começando por <b>Açaí</b>, por exemplo <b>Açaí Copo 400 ml</b> ou <b>Açaí morango</b>. Os adicionais continuam fixos no site.</p>
       <button id="btnAddProd">Adicionar produto</button>
@@ -315,6 +316,7 @@ $('btnAddProd').onclick = async () => {
   const prod = { nome, preco, sabores, aPartir: $('pAPartir').checked, ativo: true, ordem: Date.now() };
   const cq = parseInt($('pComboQtd').value);
   if (cq > 0) { prod.comboQtd = cq; prod.selo = $('pSelo').checked; }
+  if ($('pQtdSabor').checked && sabores.length) prod.qtdPorSabor = true;
   const pac = parsePacotes($('pPacotes').value);
   if (pac.length) prod.pacotes = pac;
   if (promo > 0 && promo < preco) prod.precoPromo = promo;
@@ -329,7 +331,7 @@ $('btnAddProd').onclick = async () => {
     $('pFotoLink').value = '';
     $('pNome').value = ''; $('pPreco').value = ''; $('pPromo').value = '';
     $('pSabores').value = ''; $('pAPartir').checked = false;
-    $('pComboQtd').value = ''; $('pSelo').checked = false; $('pPacotes').value = '';
+    $('pComboQtd').value = ''; $('pSelo').checked = false; $('pPacotes').value = ''; $('pQtdSabor').checked = false;
   });
 };
 
@@ -390,8 +392,9 @@ function desenharLista(dados) {
         const pacTxt = prompt('Pacotes (quantidade:preço, separados por vírgula). Ex: 10:9, 100:85. Deixe vazio para remover:', (p.pacotes || []).map(x => x.qtd + ':' + x.preco).join(', '));
         if (pacTxt === null) return;
         const pac = parsePacotes(pacTxt);
+        const qs = listaSep(sab).length ? confirm('O cliente escolhe a quantidade de cada sabor?') : false;
         const selo = n > 0 ? confirm('Mostrar o selo "MAIS VENDIDO"?') : false;
-        salvar(update(r, { nome: nome.trim() || p.nome, sabores: listaSep(sab), comboQtd: n > 0 ? n : null, selo: n > 0 ? selo : null, pacotes: pac.length ? pac : null }), 'Produto atualizado!');
+        salvar(update(r, { nome: nome.trim() || p.nome, sabores: listaSep(sab), comboQtd: n > 0 ? n : null, selo: n > 0 ? selo : null, pacotes: pac.length ? pac : null, qtdPorSabor: qs ? true : null }), 'Produto atualizado!');
       }),
       botao('Foto', 'cinza', () => escolherFoto(id)),
       p.imagem ? botao('Tirar foto', 'perigo', () => salvar(update(r, { imagem: null }), 'Foto removida!')) : document.createTextNode(''),
