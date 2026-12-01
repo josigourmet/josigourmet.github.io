@@ -2507,7 +2507,7 @@ atualizar = function () {
     const porPacote = parseInt(m[1]);
     const total = item.qtd * porPacote;
     const pacotes = item.qtd === 1 ? '1 pacote' : item.qtd + ' pacotes';
-    linhas[i].firstElementChild.textContent = total + ' unidades (' + pacotes + ' de ' + porPacote + ')';
+    linhas[i].firstElementChild.textContent = total + ' unidades de ' + item.base.slice(7) + ' (' + pacotes + ' de ' + porPacote + ')';
   });
   const bairro = document.getElementById('bairro').value;
   const sub = carrinho.reduce((a, i) => a + i.preco * i.qtd, 0);
