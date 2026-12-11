@@ -18,7 +18,11 @@ const CARDAPIO_FALLBACK = `- Torta de bolacha no pote: R$ 10,00 (Sabores: Nata N
 const PRODUTOS_FIXOS = `- Combo Família: 4 Bolos no Pote por R$ 36,00 (cliente escolhe os sabores ao adicionar)
 - Açaí Copo 400 ml: R$ 18,00 (até 4 adicionais: frutas, complementos ou cremes)`;
 
+// Regras de segurança: usadas só se o Firebase não responder (iguais às do site)
+const REGRAS_FALLBACK = { freteGratisMin: 50, descontoPct: 2, descontoMinimo: 50 };
+
 const fmtPreco = v => Number(v).toFixed(2).replace('.', ',');
+const fmtPct = v => String(Number(v)).replace('.', ',');
 
 function montarHeadersCors(origemRecebida) {
     const origem = ORIGENS_PERMITIDAS.includes(origemRecebida)
@@ -70,7 +74,36 @@ async function carregarPromocaoTexto() {
     }
 }
 
-function montarPrompt(cardapioTexto, promoTexto) {
+// Lê frete grátis e desconto automático configurados no super admin (config/regras)
+async function carregarRegrasTexto() {
+    let regras = REGRAS_FALLBACK;
+    try {
+        const r = await fetch(`${FIREBASE_DB}/config/regras.json`);
+        if (!r.ok) throw new Error('status ' + r.status);
+        const d = await r.json();
+        if (!d) throw new Error('regras vazias');
+        const frete = Number(d.freteGratisMin);
+        const pct = Number(d.descontoPct);
+        const min = Number(d.descontoMinimo);
+        regras = {
+            freteGratisMin: Number.isFinite(frete) && frete >= 0 ? frete : REGRAS_FALLBACK.freteGratisMin,
+            descontoPct: Number.isFinite(pct) && pct >= 0 ? pct : 0,
+            descontoMinimo: Number.isFinite(min) && min >= 0 ? min : 0
+        };
+    } catch (e) {
+        console.error('Regras do Firebase indisponíveis, usando padrão:', e.message);
+    }
+
+    const linhas = [`- Frete Grátis para compras a partir de R$ ${fmtPreco(regras.freteGratisMin)}.`];
+    if (regras.descontoPct > 0) {
+        linhas.push(`- Desconto automático de ${fmtPct(regras.descontoPct)}% para compras a partir de R$ ${fmtPreco(regras.descontoMinimo)}. Use exatamente este percentual e este valor, sem arredondar nem inventar outros.`);
+    } else {
+        linhas.push('- No momento NÃO há desconto automático. Não prometa desconto; cupons só valem se o cliente tiver um código válido.');
+    }
+    return linhas.join('\n');
+}
+
+function montarPrompt(cardapioTexto, promoTexto, regrasTexto) {
     return `Você é a assistente virtual super simpática e acolhedora da "Josi Doces Gourmet", localizada em Venâncio Aires.
 Seu objetivo principal é ajudar os clientes do site com dúvidas sobre o cardápio, entregas e pedidos.
 
@@ -80,7 +113,7 @@ ${PRODUTOS_FIXOS}
 ${promoTexto}
 
 Regras Importantes da Loja:
-- Oferecemos Frete Grátis + 5% de desconto automático para qualquer compra a partir de R$ 50,00.
+${regrasTexto}
 - Atendimento e Entregas: Segunda a Domingo, inclusive feriados, das 08h às 17h.
 - Endereço físico para retirada no local: Rua Marechal Floriano, 3197, bairro Coronel Brito.
 - Pedidos normais (itens do cardápio de pronta entrega): agendar com pelo menos 1 hora de antecedência no site. Esse é o tempo médio de preparo e entrega/retirada.
@@ -115,12 +148,13 @@ exports.handler = async function (event) {
             return { statusCode: 400, headers: HEADERS_CORS, body: JSON.stringify({ erro: 'Mensagem inválida' }) };
         }
 
-        // Busca cardápio e promoção atuais no Firebase (em paralelo)
-        const [cardapioTexto, promoTexto] = await Promise.all([
+        // Busca cardápio, promoção e regras (frete/desconto) atuais no Firebase (em paralelo)
+        const [cardapioTexto, promoTexto, regrasTexto] = await Promise.all([
             carregarCardapioTexto(),
-            carregarPromocaoTexto()
+            carregarPromocaoTexto(),
+            carregarRegrasTexto()
         ]);
-        const CONTEXTO_PROMPT_JOSI = montarPrompt(cardapioTexto, promoTexto);
+        const CONTEXTO_PROMPT_JOSI = montarPrompt(cardapioTexto, promoTexto, regrasTexto);
 
         const resposta = await fetch('https://api.groq.com/openai/v1/chat/completions', {
             method: 'POST',
